@@ -187,6 +187,7 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
       ["system-prompts", false],
       ["jev-damage-control", false],
       ["book-canon", false],
+      ["desk", false],
     ]);
     assert.deepEqual(ext.builtIn.sort(), ["coding-tools", "playground"]);
     assert.deepEqual(ext.extensions[0].prompts?.map((p) => [p.id, p.enabled]), [["smart_ass_opus_fix.md", true], ["one_sentence.md", false]]);
@@ -218,13 +219,14 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
       ["system-prompts", true],
       ["jev-damage-control", true],
       ["book-canon", false],
+      ["desk", false],
     ]);
     assert.deepEqual(ext.builtIn, ["coding-tools", "playground"]);
     await mkdir(join(t.work, "doomed"));
     await turn("!rm -rf doomed");
     assert.ok(existsSync(join(t.work, "doomed")));
     ext = await store.setExtension(row, c, { name: "system-prompts", enabled: false });
-    assert.deepEqual(ext.extensions.map((e) => e.enabled), [false, true, false]);
+    assert.deepEqual(ext.extensions.map((e) => e.enabled), [false, true, false, false]);
     await assert.rejects(() => store.setExtension(row, c, { name: "nope", enabled: true }), /Unknown extension/);
   } finally {
     await store.close();

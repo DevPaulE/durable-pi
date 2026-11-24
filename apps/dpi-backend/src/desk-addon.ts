@@ -979,7 +979,7 @@ const ledgerAddTool = (threadName: () => string | undefined) =>
   defineTool({
     name: "ledger_add",
     description:
-      "Add one dated, sourced line to the ledger of the project this thread belongs to. The line is recorded in the thread's own project, whatever `project` says, so there is no need to name a project. The only writer of log.jsonl and state.json. Refuses a line with no real date, no date-bearing source, an out-of-enum kind, or a date earlier than its source date. A refused line is never written to the ledger.",
+      "Add one dated, sourced line to the ledger of the project this thread belongs to. The line is recorded in the thread's own project, whatever `project` says, so there is no need to name a project. The only writer of log.jsonl and state.json. Refuses a line with no real date, no date-bearing source, an out-of-enum kind, or a date earlier than its source date. A refused line is never written to the ledger. Always call this tool for a request to record something, even when the request supplies no source or no date: the tool's refusal is the answer and it names the reason. Never say a line was recorded unless this tool returned that it was.",
     parameters: Type.Object({
       project: Type.Optional(
         Type.String({ description: "Ignored for a project's thread: the line goes to that project. The fallback slug for a thread that is not a project's own." }),

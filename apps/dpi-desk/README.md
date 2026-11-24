@@ -30,17 +30,21 @@ Four lines in `$DESK_DPI_HOME/backend.env` put a loopback Ollama behind the desk
 DPI_PROVIDER=ollama
 OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
 OLLAMA_API_KEY=<any non-empty>
-OLLAMA_DEFAULT_MODEL=gemma4:12b-ctx32k
+OLLAMA_DEFAULT_MODEL=<a model you have pulled>
 ```
 
 `OLLAMA_API_KEY` is ignored by a local Ollama — the value is never checked, so **any non-empty string
 will do**; it exists only because the provider's shape wants one. `OLLAMA_DEFAULT_MODEL` names the
-model a *new* thread gets; the rest of the catalog is read from the endpoint's own `/v1/models`, so
-every model Ollama has pulled appears in the device's model list (`GET /v1/device` lists them). No
-key, or an endpoint that does not answer, leaves that provider's catalog empty and the desk stays on
-the stand-in `faux/echo` model — the page carries no word saying so, which is a known gap. Naming
-the provider in the file is enough: `start.sh` leaves the file's own `DPI_PROVIDER` alone and never
-pins the desk to `faux`.
+model a *new* thread gets, so put **your own model** there: `ollama list` shows what you have pulled,
+and a `-ctx32k` variant of one of them is what the desk wants. The rest of the catalog is read from
+the endpoint's own `/v1/models`, so every model Ollama has pulled appears in the device's model list
+(`GET /v1/device` lists them).
+
+Declare no model, or name one you have not pulled, and the desk still starts: that provider's
+catalog is empty, so it answers from the stand-in `faux/echo` model, which only echoes and does not
+think. The page says so in a sentence above the panes, before you send anything. Naming the provider
+in the file is enough: `start.sh` leaves the file's own `DPI_PROVIDER` alone and never pins the desk
+to `faux`.
 
 **Why a script and not two commands.** Agent shells on this host export the hub's `DPI_*`
 (`DPI_TOKEN`, `DPI_PORT=4780`, `DPI_PROVIDER`, `DPI_HOME`, `DPI_START_DIRS`, `DPI_HOST`,
