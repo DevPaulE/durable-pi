@@ -979,7 +979,7 @@ const ledgerAddTool = (threadName: () => string | undefined) =>
   defineTool({
     name: "ledger_add",
     description:
-      "Add one dated, sourced line to the ledger of the project this thread belongs to. The line is recorded in the thread's own project, whatever `project` says, so there is no need to name a project. The only writer of log.jsonl and state.json. Refuses a line with no real date, no date-bearing source, an out-of-enum kind, or a date earlier than its source date. A refused line is never written to the ledger. Always call this tool for a request to record something, even when the request supplies no source or no date: the tool's refusal is the answer and it names the reason. Never say a line was recorded unless this tool returned that it was.",
+      "Add one dated, sourced line to the ledger of the project this thread belongs to. The line is recorded in the thread's own project, whatever `project` says, so there is no need to name a project. The only writer of log.jsonl and state.json. Refuses a line with no real date, no date-bearing source, an out-of-enum kind, or a date earlier than its source date. A refused line is never written to the ledger. Always call this tool for a request to record something, even when the request supplies no source or no date: the tool's refusal is the answer and it names the reason. Never say a line was recorded unless this tool returned that it was. A result starting `already in` means the line was already there and nothing was written. After `too many refused attempts`, stop calling this tool and tell the user what is missing.",
     parameters: Type.Object({
       project: Type.Optional(
         Type.String({ description: "Ignored for a project's thread: the line goes to that project. The fallback slug for a thread that is not a project's own." }),
@@ -996,11 +996,25 @@ const ledgerAddTool = (threadName: () => string | undefined) =>
       const root = deskRoot();
       const a = args as Record<string, unknown>;
       const slug = targetSlug(threadName, a.project);
+      // WO-R34 P2: once a turn has two refusals it is locked; no call writes anything until the turn ends.
+      const conv = String(api.conversationId);
+      const refusals = turnRefusals.get(conv) ?? 0;
+      if (refusals >= REFUSALS_PER_TURN) {
+        return { content: [{ type: "text" as const, text: `refused: too many refused attempts this turn. ${STOP_SENTENCE}` }] };
+      }
       const line = { ...a, closes: closingTarget(a.closes) };
       const result = ledgerAdd(line as Line, { root, slug, name: a.name as string | undefined });
-      if (!result.ok) return { content: [{ type: "text" as const, text: `refused: ${result.reason}` }] };
+      if (!result.ok) {
+        turnRefusals.set(conv, refusals + 1);
+        const stop = refusals + 1 >= REFUSALS_PER_TURN ? ` ${STOP_SENTENCE}` : "";
+        return { content: [{ type: "text" as const, text: `refused: ${result.reason}${stop}` }] };
+      }
       touchProject(api.conversationId, slug);
       deriveViews(root, slug);
+      // WO-R34 P1: a line the ledger already holds is not written again, and the answer must say so.
+      if (result.appended === false) {
+        return { content: [{ type: "text" as const, text: `already in ${slug}: nothing written` }] };
+      }
       return { content: [{ type: "text" as const, text: `added to ${slug}` }] };
     },
   });
@@ -1015,6 +1029,10 @@ const ledgerAddTool = (threadName: () => string | undefined) =>
 type Turn = { startedAt: number; tokens: number; cost: number };
 const turns = new Map<string, Turn>();
 const turnProjects = new Map<string, Set<string>>();
+// WO-R34 P2: refusals so far this turn, per conversation. Survives turn-start signals; cleared at yield.
+const turnRefusals = new Map<string, number>();
+const REFUSALS_PER_TURN = 2;
+const STOP_SENTENCE = "Do not call ledger_add again this turn; tell the user what is missing.";
 
 function touchProject(conversationId: unknown, slug: string): void {
   const set = turnProjects.get(String(conversationId)) ?? new Set<string>();
@@ -1029,6 +1047,7 @@ function flushTurn(conversationId: unknown, answer: { stopReason?: string }): vo
   const named = turnProjects.get(id);
   turns.delete(id);
   turnProjects.delete(id);
+  turnRefusals.delete(id);
   if (!turn) return;
   const root = deskRoot();
   const targets = named && named.size ? [...named] : projectDirs(root);
