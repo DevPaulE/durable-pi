@@ -208,6 +208,31 @@ export function composeAnswer(input: ComposeInput): string {
   return parts.join("\n\n").trim();
 }
 
+const RECEIPT_LINE = /^(recorded [0-9a-f]{8} \d{4}-\d{2}-\d{2}|refused: .+)$/;
+
+/**
+ * The receipt block an answer begins with: the consecutive receipt-shaped lines at the top, in order.
+ *
+ * This is the desk's side of the answer, and it is exported so the desk can write it down (`receipts.jsonl`)
+ * and a check can compare the two. A receipt is a sentence in the answer, and a sentence can be written by
+ * anyone — a model that types `refused: missing source` into its prose is indistinguishable from the desk
+ * saying it. The journal is what makes them distinguishable: it holds what the DESK said, written by the
+ * desk, in a file the model's tools cannot reach.
+ */
+export function receiptBlockOf(text: string): string[] {
+  const block: string[] = [];
+  for (const raw of String(text ?? "").split("\n")) {
+    const line = raw.trim();
+    if (!line) {
+      if (block.length) break;
+      continue;
+    }
+    if (!RECEIPT_LINE.test(line)) break;
+    block.push(line);
+  }
+  return block;
+}
+
 /**
  * Is this date one the desk can accept (C3)? A line's date is plausible when it is **today**, or when it
  * falls inside the project's own dated range. A real date that is neither — the invented `2026-11-25` of

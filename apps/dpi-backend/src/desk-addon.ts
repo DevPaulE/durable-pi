@@ -43,6 +43,7 @@ import {
   composeAnswer,
   idOf,
   implausibleDate,
+  receiptBlockOf,
   recordedReceipt,
   refusedReceipt,
   sha256,
@@ -1060,7 +1061,34 @@ export function composeDeskAnswer(conversationId: unknown, text: string): string
       /* an unreadable record leaves the answer with no record block rather than a wrong one */
     }
   }
-  return composeAnswer({ text, receipts: turn.receipts, lines, slug: slug ?? "this thread" });
+  const answer = composeAnswer({ text, receipts: turn.receipts, lines, slug: slug ?? "this thread" });
+  logReceipts(conversationId, receiptBlockOf(answer));
+  return answer;
+}
+
+/**
+ * WO 2: the desk's own record of the receipt it gave for a turn — `$DPI_HOME/receipts.jsonl`, one JSON object
+ * per line, beside the shell's own `actions.jsonl` and in the same spirit.
+ *
+ * The receipt is a sentence in the answer, and a sentence can be written by anyone: a model that types
+ * `refused: missing source` into its prose reads exactly like the desk saying it. This is the desk writing
+ * down what IT said, in a file the model's tools cannot reach (the guard allows `ledger_add` and `read`, and
+ * this file is outside the desk root), so a claim can be checked against a fact and not against the text.
+ *
+ * A shadow, like the action log: if it cannot be written, the answer the person reads is unchanged.
+ */
+function logReceipts(conversationId: unknown, block: readonly string[]): void {
+  try {
+    const home = process.env.DPI_HOME ?? join(homedir(), ".dpi-desk");
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    appendFileSync(
+      join(home, "receipts.jsonl"),
+      JSON.stringify({ at: nowIso(), conversation: String(conversationId), receipts: [...block] }) + "\n",
+      { mode: 0o600 },
+    );
+  } catch {
+    /* the journal is a shadow: an unwritable journal changes no answer */
+  }
 }
 
 function touchProject(conversationId: unknown, slug: string): void {
