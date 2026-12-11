@@ -30,10 +30,14 @@ case "$PHASE" in
     esac
     ;;
   run)
-    RUNID=${2:-unknown}
-    echo "adw-vision-drift run $RUNID"
-    echo "finding: $(check)"
-    echo "nothing was edited: a scheduled ADW reports, and the vision is Paul's to change"
+    # Hand the REQUEST to the worker; it routes to the workflow and records the outcome.
+    RUNID=${2:-unknown}; RECORD=${3:-}
+    WORKER="$SRC/worker/run.sh"
+    if [ ! -f "$WORKER" ]; then
+      echo "adw-vision-drift: fault: no worker at $WORKER — the REQUEST cannot be taken" >&2
+      exit 3
+    fi
+    exec sh "$WORKER" "$RUNID" "$RECORD"
     ;;
   *) echo "adw-vision-drift: unknown phase '$PHASE'" >&2; exit 2;;
 esac

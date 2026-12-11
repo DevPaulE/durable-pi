@@ -11,6 +11,8 @@
 set -u
 PHASE=${1:-plan}
 ROOT=${DESK_ROOT:-$HOME/Desk}
+CLOCK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+SRC=$(CDPATH= cd -- "$CLOCK_DIR/.." && pwd)
 
 oldest() {
   [ -d "$ROOT/projects" ] || return 0
@@ -39,10 +41,16 @@ case "$PHASE" in
     fi
     ;;
   run)
+    # The REQUEST is recorded; hand it to the worker, which routes it to the workflow it names and records
+    # the outcome. A missing worker is loud: a REQUEST nothing takes is the note this primitive exists to
+    # turn into work.
     RUNID=${2:-unknown}; RECORD=${3:-}
-    echo "adw-ledger-drain run $RUNID"
-    [ -n "$RECORD" ] && echo "record: $RECORD"
-    echo "nothing to execute: the worker that takes a REQUEST is not wired yet (the next primitive)"
+    WORKER="$SRC/worker/run.sh"
+    if [ ! -f "$WORKER" ]; then
+      echo "adw-ledger-drain: fault: no worker at $WORKER — the REQUEST cannot be taken" >&2
+      exit 3
+    fi
+    exec sh "$WORKER" "$RUNID" "$RECORD"
     ;;
   *) echo "adw-ledger-drain: unknown phase '$PHASE'" >&2; exit 2;;
 esac
