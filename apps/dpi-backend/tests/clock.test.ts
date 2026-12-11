@@ -56,7 +56,11 @@ test("K1: the parser finds every entry and its fields, with no yaml dependency",
     const rendered = readFileSync(join(s.home, "crontab.rendered"), "utf8");
     assert.match(rendered, /\*\/5 \* \* \* \* .*run\.sh adw-ledger-drain/);
     assert.match(rendered, /17 4 \* \* \* .*run\.sh adw-vision-drift/);
-    assert.match(out.stdout, /2 of 2 entries belong to it/);
+    // The count is read, not hard-coded: the schedule grows, and a test that pinned "2 of 2" failed the
+    // moment a third entry was added — a brittle assertion is a test that reports the wrong thing.
+    const m = out.stdout.match(/(\d+) of (\d+) entries belong to it/);
+    assert.ok(m, `no count in the output: ${out.stdout}`);
+    assert.equal(m[1], m[2], "a host with every entry in the schedule did not get every entry");
   } finally { s.done(); }
 });
 

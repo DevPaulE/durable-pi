@@ -41,12 +41,21 @@ function tick(home: string, desk: string) {
   });
 }
 
-/** The clock's tick backgrounds the run; wait for the outcome to land. */
+/**
+ * The clock's tick backgrounds the run; wait for the outcome to land COMPLETE.
+ *
+ * Waiting for the file to exist is not enough: the redirect creates it empty and fills it a moment later,
+ * so a reader can catch a half-written outcome and report a missing receipt. It waits for the last field
+ * the worker writes.
+ */
 async function settled(home: string, ms = 8000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     const runs = existsSync(join(home, "runs")) ? readdirSync(join(home, "runs")) : [];
-    if (runs.some((f) => f.endsWith(".outcome"))) return runs.filter((f) => f.endsWith(".outcome"))[0];
+    for (const f of runs.filter((x) => x.endsWith(".outcome"))) {
+      const text = readFileSync(join(home, "runs", f), "utf8");
+      if (/^worker_rc: /m.test(text) && /^receipt: /m.test(text)) return f;
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   return "";

@@ -45,6 +45,19 @@ crons:
     max_spend: 1.0
     key_ttl: 30m
 
+  # Start the next queued round. This is the entry that automates the work that builds the work: the
+  # rounds stop waiting for Paul to say "go". The queue starts a round and stops there — it never rules on
+  # one, and a round whose state is `needs-human` is never picked up again.
+  # Paced at every 30 minutes: slow enough to observe, per the clock's own pacing rule.
+  - id: adw-round-cycle
+    box: desk
+    cron: "*/30 * * * *"
+    workflow: adw-round-cycle
+    enabled: true
+    delay_in_seconds: 0
+    max_spend: 2.0
+    key_ttl: 1h
+
   # The desk's own refusal, checked on a schedule: the vision file must still carry "a claim without a
   # receipt". A vision that quietly loses its refusal is the failure this primitive exists to prevent.
   - id: adw-vision-drift

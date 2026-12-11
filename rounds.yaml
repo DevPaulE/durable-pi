@@ -1,0 +1,52 @@
+# ==============================================================================
+# The desk's round queue — rounds.yaml
+# ==============================================================================
+# The work, in order. `clock/adws/adw-round-cycle.sh` takes the FIRST round whose state is `queued` and
+# starts it: it scaffolds the round from `templates/WO/`, fills the WO from this entry's `task`, and moves
+# the state. The rounds start on the clock, not on Paul's prompt.
+#
+# Source: `dpi-work/AUTOMATION-round-cycle-2026-12-10.md`.
+#
+# STATE (the whole vocabulary, and nothing else):
+#   queued       waiting to be started. The ADW takes the first one of these.
+#   building     a round has been scaffolded and is being built.
+#   verifying    built; a different seat is cross-checking the committed diff.
+#   done         closed — cross-checked, receipt attached.
+#   needs-human  stopped, and it needs a person. THE QUEUE NEVER RESTARTS ONE OF THESE.
+#
+# THE QUEUE STARTS ROUNDS; IT DOES NOT RULE ON THEM. A round that needs a ruling stays where it is: the
+# ruling is Paul's, and a queue that auto-approves one would be the loudest possible version of the failure
+# this desk exists to prevent. The push is his word. The outbound is his word. The taste is his judgment.
+#
+# FIELD REFERENCE
+#   id: string      the round's identity, [a-z0-9-]. It is also the scaffold's directory name, under
+#                   `orchestrator/`, so it must not be a round that already has one.
+#   task: string    the round's work, one line. It lands in the scaffolded WO verbatim.
+#   gate: string    the round's acceptance gate, relative to this repo.
+#   state: string   one of the five above.
+# ==============================================================================
+
+rounds:
+  # The next primitive: the queue automates the START of a round; encoding the specify and verify judgment
+  # as ADWs is the round after it (AUTOMATION-round-cycle-2026-12-10.md, "The honest limit").
+  - id: round37
+    task: Encode the specify step as an ADW — turn a queue task into a row set a person signs.
+    gate: orchestrator/round37/gate.sh
+    state: queued
+
+  - id: round38
+    task: Encode the verify step as an ADW — re-run a round's gate against the committed diff and write the receipt.
+    gate: orchestrator/round38/gate.sh
+    state: queued
+
+  # The round that built this queue. It is in flight; the cross-check moves it on, and a person's word is
+  # what closes it. It is here as the record, not as work.
+  - id: round36
+    task: The round queue — rounds.yaml plus the adw-round-cycle ADW, so the next round starts itself.
+    gate: orchestrator/round36/gate.sh
+    state: queued
+
+  - id: round35
+    task: The review — the code gates plus a reviewer against the taste, a verdict per criterion.
+    gate: orchestrator/round35/gate.sh
+    state: done
