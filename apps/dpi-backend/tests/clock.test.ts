@@ -80,12 +80,31 @@ test("K2: a tick takes no prompt, and the ADW's REQUEST names the work it found 
 });
 
 test("K2: with nothing unclosed, the run is short and says so", () => {
+  // A REAL desk with no unclosed item: a project whose only line is a decision. An empty directory is NOT
+  // this case — it is a root that is not a desk, and round 40 made the drain say so instead of reporting an
+  // empty desk. This assertion used to pass on an empty temp dir, which conflated the two; the case below
+  // covers the other one.
+  const s = scratch();
+  try {
+    mkdirSync(join(s.desk, "projects", "garden-shed"), { recursive: true });
+    writeFileSync(join(s.desk, "projects", "garden-shed", "log.jsonl"),
+      JSON.stringify({ date: "2026-02-14", kind: "decision", text: "Move the shed pad two feet east." }) + "\n");
+    const r = tick(s.home, s.desk);
+    assert.equal(r.status, 0, r.stderr);
+    const runs = readdirSync(join(s.home, "runs")).filter((f) => f.endsWith(".txt"));
+    assert.match(readFileSync(join(s.home, "runs", runs[0]), "utf8"), /no unclosed item/);
+  } finally { s.done(); }
+});
+
+test("K2: a root that is not a desk says so — a missing desk is not an empty one", () => {
   const s = scratch();
   try {
     const r = tick(s.home, s.desk);
     assert.equal(r.status, 0, r.stderr);
     const runs = readdirSync(join(s.home, "runs")).filter((f) => f.endsWith(".txt"));
-    assert.match(readFileSync(join(s.home, "runs", runs[0]), "utf8"), /no unclosed item/);
+    const record = readFileSync(join(s.home, "runs", runs[0]), "utf8");
+    assert.match(record, /is missing, or holds no projects/);
+    assert.doesNotMatch(record, /no unclosed item/);
   } finally { s.done(); }
 });
 
