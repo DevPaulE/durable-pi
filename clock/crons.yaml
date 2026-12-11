@@ -1,0 +1,57 @@
+# ==============================================================================
+# The desk's clock — crons.yaml
+# ==============================================================================
+# The single git-tracked source of truth for what the desk runs on its own. One entry names one ADW and
+# when to launch it. Borrowed from the lesson 4 factory
+# (`ia3-4/apps/ial-orchestrator/apps/software-factory/crons.yaml`); what was taken and why is
+# `dpi-work/BORROW-clock-and-taste-module-2026-12-10.md` §A. Three files here stand where that repo has a
+# justfile: this schedule, `run.sh` (one tick) and `apply.sh` (render).
+#
+# A SCHEDULED ADW TAKES NO PROMPT. It finds its own work and records its own REQUEST: that is the whole
+# point of the clock, and it is the gap this primitive closes — work that starts only when a person
+# prompts is work that stops when the person stops.
+#
+# ONE RUN AT A TIME. The desk holds one active run. A tick that fires while a run is active is skipped
+# and logged, never queued. An ADW with nothing to do records a short run that says so.
+#
+# RENDER, NEVER INSTALL. `apply.sh` renders the block for one host. Nothing here writes a crontab, and
+# `--install` is refused: installing is a separate, named action that needs Paul's word.
+#
+# FIELD REFERENCE
+#   id: string              unique entry identity, [a-z0-9-]
+#   box: string             the host whose schedule gets this entry. `apply.sh` skips entries for other
+#                           hosts, so a workstation never gets a server's entries; `--hostname` overrides.
+#                           (The source calls this `exe_dev_box_id`; the desk has no box registry, and the
+#                           gate's own scan reads `box`, so it is `box` here and it is named in one place.)
+#   cron: string            standard 5-field expression, in the host's clock
+#   workflow: string        an ADW under clock/adws/<workflow>.sh that defines a REQUEST: it takes no
+#                           prompt, and its `plan` phase prints the work it found
+#   enabled: bool           [default: true] false keeps the entry out of the rendered block
+#   delay_in_seconds: int   [default: 0] sub-minute offset, rendered as `sleep N &&`
+#   max_spend: float        [default: 5.0] the run's USD ceiling
+#   key_ttl: string         [default: 2h] the run's key TTL
+# ==============================================================================
+
+crons:
+  # Drain the desk's own record: each tick finds the OLDEST unclosed open item or follow-up across the
+  # desk's projects and records it as the run's REQUEST. Nothing unclosed, a short run that says so.
+  # This is the desk's own work, found by the desk, with no one prompting it.
+  - id: adw-ledger-drain
+    box: desk
+    cron: "*/5 * * * *"
+    workflow: adw-ledger-drain
+    enabled: true
+    delay_in_seconds: 0
+    max_spend: 1.0
+    key_ttl: 30m
+
+  # The desk's own refusal, checked on a schedule: the vision file must still carry "a claim without a
+  # receipt". A vision that quietly loses its refusal is the failure this primitive exists to prevent.
+  - id: adw-vision-drift
+    box: desk
+    cron: "17 4 * * *"
+    workflow: adw-vision-drift
+    enabled: true
+    delay_in_seconds: 0
+    max_spend: 0.5
+    key_ttl: 15m
