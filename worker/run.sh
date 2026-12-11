@@ -45,7 +45,10 @@ if [ ! -f "$MODULE" ]; then
   exit 3
 fi
 
-mkdir -p "$CLOCK_HOME/work"
+# `runs/` is created here, not assumed. The clock makes it on a real tick, so this only bites a direct call
+# (a gate, a person) — and it bit: the outcome redirect failed, and the worker said it had written the file.
+# A claim without a receipt, made by the desk's own worker, is the exact thing this desk refuses to ship.
+mkdir -p "$CLOCK_HOME/runs" "$CLOCK_HOME/work"
 OUT=$(CLOCK_HOME="$CLOCK_HOME" RUN_ID="$RUNID" RECORD="$RECORD" REQUEST="$REQUEST" sh "$MODULE" "$RUNID" "$RECORD" 2>&1)
 RC=$?
 RECEIPT=$(printf '%s' "$OUT" | grep -m1 '^receipt:' || true)
@@ -66,6 +69,13 @@ OUTFILE="$CLOCK_HOME/runs/$RUNID.outcome"
     echo "receipt: nothing changed — the workflow '$WORKFLOW' returned no receipt (rc=$RC)"
   fi
 } > "$OUTFILE"
+
+# Say it only if it is true. The file is read back before the worker claims it wrote one.
+if [ ! -s "$OUTFILE" ]; then
+  printf '%s\n' "$OUT"
+  echo "worker: fault: the outcome for $RUNID could not be written to $OUTFILE — nothing was recorded" >&2
+  exit 3
+fi
 
 printf '%s\n' "$OUT"
 echo "outcome: $RUNID written to $OUTFILE"

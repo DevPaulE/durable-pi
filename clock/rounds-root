@@ -1,0 +1,23 @@
+/Users/paulmac/dpi-work/orchestrator
+# ==============================================================================
+# clock/rounds-root — the ONE place the queue's default scaffold root is named.
+# ==============================================================================
+# The value is the FIRST line, on purpose: the reader is `head -1`, and a config whose first line is a
+# comment reads as a comment. Everything after line 1 is comment.
+#
+# WHY THIS FILE EXISTS (round 38). `adw-round-cycle` used to default its scaffold root to
+# `$SRC/orchestrator`, and `$SRC` is `durable-pi` — so a round was scaffolded into the DESK repo while the
+# rounds live in the WORK repo, `dpi-work/orchestrator/`. The gate path in `rounds.yaml` then did not
+# resolve, and a started round could not be built where its gate lives. The root is named once, here, and
+# the ADW reads it: no default lives inside a script any more, so there is nothing to hardcode wrongly.
+#
+# THE VALUE IS THE WORK REPO, where the rounds live. The queue must never start a round in the desk repo:
+# the desk repo is the product, and a round is the work that changes it.
+#
+# ROUNDS_ROOT still overrides this file — for a test, a second machine, or a different work tree.
+# With no file and no override the ADW faults loudly rather than guessing a root.
+#
+# NOT IDEMPOTENT UNDER ITS OWN GATE: `orchestrator/round38/gate.sh` rewrites this file (it points it at a
+# temp root so the run is self-contained), and it TRUNCATES it — the comments go too. Commit this file
+# before running that gate, and `git checkout -- clock/rounds-root` afterwards.
+# ==============================================================================

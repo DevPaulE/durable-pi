@@ -18,6 +18,15 @@ CLOCK_DIR=$(CDPATH= cd -- "$ADW_DIR/.." && pwd)
 SRC=$(CDPATH= cd -- "$CLOCK_DIR/.." && pwd)
 QUEUE=${ROUNDS_FILE:-$SRC/rounds.yaml}
 
+# --- where a round is scaffolded (round 38) -------------------------------------------------------------
+# ONE named place: `clock/rounds-root`, whose shipped value is the WORK repo, where the rounds live.
+# `ROUNDS_ROOT` overrides it. There is no default inside this script, because the default that used to be
+# here pointed at the desk repo and scaffolded rounds where their gates are not.
+rounds_root() {
+  if [ -n "${ROUNDS_ROOT:-}" ]; then printf '%s' "$ROUNDS_ROOT"; return; fi
+  awk '!/^[[:space:]]*#/ && NF { print; exit }' "$CLOCK_DIR/rounds-root" 2>/dev/null
+}
+
 # --- the queue, read with no yaml dependency: a flat list of `- id:` blocks with two-space-indented keys --
 q_field() { # q_field <id> <key>
   awk -v want="$1" -v key="$2" '
@@ -37,8 +46,14 @@ case "$PHASE" in
   plan)
     [ -f "$QUEUE" ] || { echo "REQUEST: adw-round-cycle — no queue at $QUEUE; nothing to start"; exit 0; }
     ID=$(first_queued)
-    if [ -z "$ID" ]; then echo "REQUEST: adw-round-cycle — no queued round in $QUEUE; nothing to start"
-    else echo "REQUEST: adw-round-cycle — round $ID: $(q_field "$ID" task)"; fi
+    ROOT=$(rounds_root)
+    if [ -z "$ROOT" ]; then
+      echo "REQUEST: adw-round-cycle — no scaffold root: clock/rounds-root is missing and ROUNDS_ROOT is unset"
+    elif [ -z "$ID" ]; then
+      echo "REQUEST: adw-round-cycle — no queued round in $QUEUE; nothing to start (scaffold root: $ROOT)"
+    else
+      echo "REQUEST: adw-round-cycle — round $ID: $(q_field "$ID" task) [scaffold root: $ROOT]"
+    fi
     ;;
   run)
     RUNID=${2:-}; RECORD=${3:-}
@@ -55,8 +70,18 @@ case "$PHASE" in
         echo "workflow: adw-round-cycle"
         echo "box: desk"
         echo "started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        echo "REQUEST: adw-round-cycle — round $ID: $(q_field "$ID" task)"
+        echo "scaffold_root: $(rounds_root)"
+        echo "REQUEST: adw-round-cycle — round $ID: $(q_field "$ID" task) [scaffold root: $(rounds_root)]"
       } > "$RECORD"
+    fi
+    # The root is checked HERE, before the work is handed on: a run with no scaffold root must not be
+    # started at all. Handing a root-less REQUEST to the worker would only move the fault one step away
+    # from the thing that caused it. The workflow checks it too, because a workflow can be driven directly.
+    ROOT=$(rounds_root)
+    if [ -z "$ROOT" ]; then
+      echo "adw-round-cycle: fault: no scaffold root — $CLOCK_DIR/rounds-root is missing and ROUNDS_ROOT is unset." >&2
+      echo "adw-round-cycle: fault: refusing to guess one; a round must not be scaffolded into the desk repo." >&2
+      exit 3
     fi
     WORKER="$SRC/worker/run.sh"
     if [ ! -f "$WORKER" ]; then

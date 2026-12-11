@@ -21,12 +21,22 @@ CLOCK_HOME=${CLOCK_HOME:-$HOME/.dpi-clock}
 REQUEST=${REQUEST:-}
 WORKER_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 SRC=$(CDPATH= cd -- "$WORKER_DIR/.." && pwd)
-# Three seams, all defaulted to the repo: where the queue is, where the template is, and where rounds are
-# scaffolded. They exist so a test can drive the whole cycle in a temp directory instead of writing into the
-# repo it is testing.
+# Where the queue is and where the template is are defaulted to the repo. The scaffold ROOT is NOT: it
+# comes from `clock/rounds-root`, one named place, whose shipped value is the work repo. A default inside
+# this script is exactly what went wrong in round 37 — it pointed at the desk repo, and a round landed where
+# its gate is not.
 QUEUE=${ROUNDS_FILE:-$SRC/rounds.yaml}
 TEMPLATE=${ROUND_TEMPLATE:-$SRC/templates/WO}
-ROOT=${ROUNDS_ROOT:-$SRC/orchestrator}
+rounds_root() {
+  if [ -n "${ROUNDS_ROOT:-}" ]; then printf '%s' "$ROUNDS_ROOT"; return; fi
+  awk '!/^[[:space:]]*#/ && NF { print; exit }' "$SRC/clock/rounds-root" 2>/dev/null
+}
+ROOT=$(rounds_root)
+[ -n "$ROOT" ] || {
+  echo "adw-round-cycle: fault: no scaffold root — $SRC/clock/rounds-root is missing and ROUNDS_ROOT is unset." >&2
+  echo "adw-round-cycle: fault: refusing to guess one; a round must not be scaffolded into the desk repo." >&2
+  exit 3
+}
 
 q_field() {
   awk -v want="$1" -v key="$2" '
@@ -82,6 +92,6 @@ awk -v want="$ID" '
   { print }
 ' "$QUEUE" > "$QUEUE.tmp" && mv "$QUEUE.tmp" "$QUEUE"
 
-echo "adw-round-cycle: scaffolded $RD from $TEMPLATE"
-echo "receipt: started round $ID — scaffolded orchestrator/$ID from templates/WO and moved its state from queued to building"
+echo "adw-round-cycle: scaffolded $RD from $TEMPLATE (root: $ROOT)"
+echo "receipt: started round $ID — scaffolded $RD from templates/WO and moved its state from queued to building"
 echo "adw-round-cycle: the round is started, not ruled on: no row set was approved, nothing was pushed, nothing was sent"
