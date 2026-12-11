@@ -40,6 +40,7 @@ import { BACKGROUND_CONTEXT as ctx, withAbortSignal } from "@earendil-works/chor
 import { createModels } from "@earendil-works/pi-ai/models";
 import { curatedModels, defaultModelId } from "./model-catalog.js";
 import { fauxModels } from "./faux.js";
+import { composeDeskAnswer } from "./desk-addon.js";
 import { defaultModelFor, modelInfos, registerProviders, type ProviderId } from "./providers.js";
 import {
   Harness,
@@ -969,7 +970,12 @@ export class Store {
     return c.submit({ type: "input", content: body.content, requestId: body.requestId, whenBusy }, ctx);
   }
 
-  async settled(h: Harness, submissionId: number, waitMs = 0, signal?: AbortSignal): Promise<SendResult> {
+  /**
+   * The answer the page reads. `conversationId` is the thread the submission belongs to, and it is what
+   * lets the desk's own answer composer name this turn's receipts (WO 2, C1–C5). Without it the answer
+   * is the model's text alone, which is what the desk must never hand a person again.
+   */
+  async settled(h: Harness, submissionId: number, waitMs = 0, signal?: AbortSignal, conversationId?: unknown): Promise<SendResult> {
     const submission = await h.submission(submissionId as SubmissionId, ctx);
     if (!submission) throw notFound(`No submission ${submissionId}`);
     let record = await submission.status(ctx);
@@ -985,7 +991,7 @@ export class Store {
     if (record.status === "done" && record.answer !== undefined) {
       const entry = await h.commit((tx) => tx.entry(record.answer as EntryId), ctx);
       const text = (entry?.model ?? []).map((m) => messageText(m as never)).join("").trim();
-      return { submissionId, status: "done", answer: { entryId: record.answer as number, text } };
+      return { submissionId, status: "done", answer: { entryId: record.answer as number, text: composeDeskAnswer(conversationId, text) } };
     }
     if (record.status === "unanswered") return { submissionId, status: "unanswered", reason: record.reason };
     return { submissionId, status: record.status === "queued" ? "queued" : "pending" };

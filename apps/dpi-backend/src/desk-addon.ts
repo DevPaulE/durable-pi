@@ -38,26 +38,18 @@ import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { defineExtension, defineTool, GenerationTask, hook, ToolTask, type Extension, type JsonObject } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
+import {
+  canonicalText,
+  composeAnswer,
+  idOf,
+  implausibleDate,
+  recordedReceipt,
+  refusedReceipt,
+  sha256,
+  type Line,
+} from "./desk-answer.js";
 
-export type Line = {
-  date?: string;
-  source?: string;
-  text?: string;
-  kind?: string;
-  /** Acceptance time. Ignored by the duplicate check so a retry of the same line is not a second line. */
-  at?: string;
-  /** Set on a capture line, so the inbox item is recoverable from the log line alone. */
-  capture?: "text" | "image";
-  image_path?: string;
-  /** The project's display name; the latest line that carries one wins. */
-  name?: string;
-  /**
-   * §1b.10 closure. The `id` of the open item or follow-up this line closes. A closing line is an
-   * ordinary appended line: it carries its own date and source, and nothing is ever edited or removed.
-   * Absent on every other line, so the kind enum does not change.
-   */
-  closes?: string;
-};
+export type { Line };
 export type AddOpts = { root: string; slug: string; name?: string; today?: string };
 export type Result = { ok: true; appended?: boolean } | { ok: false; reason: string };
 
@@ -74,23 +66,9 @@ const RECORD_NAMES = new Set(["log.jsonl", "state.json", "refused.jsonl"]);
  */
 export const MAX_TEXT_BYTES = 256 * 1024;
 
-/**
- * Characters that carry no text at all: zero-width space, word joiner, zero-width no-break
- * space (BOM), soft hyphen. Removed before a line is compared, so a line that only differs by one
- * of them is recognised as the same line. ZWNJ/ZWJ (U+200C/200D) are deliberately kept: they are
- * meaningful in some scripts and in emoji sequences, so dropping them could swallow a real
- * difference between two lines.
- */
-const INVISIBLE_RE = /[\u00AD\u200B\u2060\uFEFF]/g;
-
-/**
- * How a line is compared for duplication: NFC (so an accent written as one code point or two is the
- * same line), no invisible characters, no surrounding whitespace. It is a comparison key only — the
- * text is stored exactly as given (trimmed), so the record keeps the bytes the writer sent.
- */
-const canonicalText = (s: unknown): string => String(s ?? "").normalize("NFC").replace(INVISIBLE_RE, "").trim();
-
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+// `canonicalText`, `sha256` and `idOf` live in `desk-answer.ts` now: the answer composer needs the same
+// id the record uses, and one definition is the only way the id a receipt names and the id the gate
+// resolves can be the same id.
 const nowIso = () => new Date().toISOString();
 const todayIso = () => nowIso().slice(0, 10);
 const pdir = (root: string, slug: string) => join(root, "projects", slug);
@@ -406,23 +384,8 @@ function readRecord(dir: string): { lines: Line[]; unreadable: string | null; na
 const factsOf = (lines: Line[], kind: string) =>
   lines.filter((l) => (l.kind ?? "note") === kind).map((l) => ({ date: l.date, source: l.source, text: l.text }));
 
-/**
- * §1b.10 — a line's stable `id`. It is *derived*, not stored: the same canonical tuple `sameLine` uses
- * to decide whether two lines are one line. That makes the id and the duplicate rule the same concept,
- * and it means a line written before this rule existed still has an id — nothing is backfilled and no
- * ledger is rewritten. `at` is excluded deliberately: a retry after a crash must keep the same id.
- */
-const idOf = (l: Line): string =>
-  sha256(
-    [
-      l.date ?? "",
-      canonicalText(l.source),
-      canonicalText(l.text),
-      l.kind ?? "note",
-      l.capture ?? "",
-      l.image_path ?? "",
-    ].join("\u0000"),
-  ).slice(0, 8);
+// §1b.10 — a line's stable `id` is `idOf` in desk-answer.ts: derived, not stored, the same canonical
+// tuple `sameLine` uses, so the id and the duplicate rule stay one concept and an old line still has one.
 
 /** The ids of open items and follow-ups that some later line closes. */
 const closedIds = (lines: Line[]): Set<string> =>
@@ -626,6 +589,14 @@ function apply(line: Line, opts: AddOpts): ApplyResult {
     // identical row already in the log makes this call a no-op before any refusal is considered,
     // or a retried closer to a closed item would be refused and would write a false refusal row.
     const already = rec.lines.some((l) => sameLine(l, { ...line, text, kind }));
+    // C3 (WO 2): a date the desk can accept is today, or inside the project's own dated range. A real
+    // date that is neither is the invented date of the live session — `2026-11-25` in a project whose
+    // lines run February — and it is refused with a sentence naming it, before anything is written.
+    // Skipped when the line is already in the ledger: a retry must not append a false refusal row.
+    if (!already) {
+      const implausible = implausibleDate(String(line.date ?? ""), rec.lines, today);
+      if (implausible) return refuse(implausible);
+    }
     if (line.closes !== undefined && !already) {
       const target = String(line.closes);
       const closable = rec.lines.some((l) => (l.kind === "open" || l.kind === "follow_up") && idOf(l) === target);
@@ -1000,17 +971,33 @@ const ledgerAddTool = (threadName: () => string | undefined) =>
       const conv = String(api.conversationId);
       const refusals = turnRefusals.get(conv) ?? 0;
       if (refusals >= REFUSALS_PER_TURN) {
-        return { content: [{ type: "text" as const, text: `refused: too many refused attempts this turn. ${STOP_SENTENCE}` }] };
+        const reason = `too many refused attempts this turn. ${STOP_SENTENCE}`;
+        receiptsOf(conv).receipts.push(refusedReceipt(reason));
+        return { content: [{ type: "text" as const, text: `refused: ${reason}` }] };
       }
       const line = { ...a, closes: closingTarget(a.closes) };
       const result = ledgerAdd(line as Line, { root, slug, name: a.name as string | undefined });
       if (!result.ok) {
         turnRefusals.set(conv, refusals + 1);
+        // WO 2 (C1): the tool's own outcome is the receipt. The person reads the reason the desk refused.
+        receiptsOf(conv).receipts.push(refusedReceipt(result.reason));
         const stop = refusals + 1 >= REFUSALS_PER_TURN ? ` ${STOP_SENTENCE}` : "";
         return { content: [{ type: "text" as const, text: `refused: ${result.reason}${stop}` }] };
       }
       touchProject(api.conversationId, slug);
       deriveViews(root, slug);
+      // WO 2 (C1): the receipt names the line's own id and date, so the person can find it in the record.
+      const written = line as Line;
+      receiptsOf(conv).receipts.push(
+        recordedReceipt({
+          date: String(written.date ?? ""),
+          source: String(written.source ?? "").trim(),
+          text: String(written.text ?? "").trim(),
+          kind: String(written.kind ?? "note"),
+          ...(written.capture ? { capture: written.capture } : {}),
+          ...(typeof written.image_path === "string" ? { image_path: written.image_path } : {}),
+        }),
+      );
       // WO-R34 P1: a line the ledger already holds is not written again, and the answer must say so.
       if (result.appended === false) {
         return { content: [{ type: "text" as const, text: `already in ${slug}: nothing written` }] };
@@ -1033,6 +1020,48 @@ const turnProjects = new Map<string, Set<string>>();
 const turnRefusals = new Map<string, number>();
 const REFUSALS_PER_TURN = 2;
 const STOP_SENTENCE = "Do not call ledger_add again this turn; tell the user what is missing.";
+
+/**
+ * WO 2 (C1–C5): what this turn did to the ledger, as the receipts the person reads. One entry per
+ * `ledger_add` call, in call order, keyed by conversation. Reset when the next turn starts, never at
+ * yield, so the answer the page polls for still carries the receipts of the turn that produced it.
+ *
+ * Known limit, recorded rather than hidden: the key is the conversation, not the submission, so a poll
+ * for turn N arriving after turn N+1 has begun would read N+1's receipts. The page polls the submission
+ * it has just made, so the window is one turn wide and the content is still true of the project.
+ */
+const turnReceipts = new Map<string, { at: number; slug?: string; receipts: string[] }>();
+
+/** This conversation's turn receipts, created empty if the turn has not been seen. */
+function receiptsOf(conversationId: unknown): { at: number; slug?: string; receipts: string[] } {
+  const id = String(conversationId);
+  const found = turnReceipts.get(id);
+  if (found) return found;
+  const fresh: { at: number; slug?: string; receipts: string[] } = { at: Date.now(), receipts: [] };
+  turnReceipts.set(id, fresh);
+  return fresh;
+}
+
+/**
+ * The answer the person reads for one conversation, composed from the record (WO 2, C1–C5). Called where
+ * the page's answer text is built, so every client of `/v1` gets the receipt and not only this page. A
+ * thread that is not a project's thread has no record to name: it gets the receipts and the model's text
+ * with the unsupported claims struck, and no record block.
+ */
+export function composeDeskAnswer(conversationId: unknown, text: string): string {
+  const turn = receiptsOf(conversationId);
+  const slug = turn.slug;
+  let lines: Line[] = [];
+  if (slug) {
+    try {
+      const rec = readRecord(pdir(deskRoot(), slug));
+      if (!rec.unreadable) lines = rec.lines;
+    } catch {
+      /* an unreadable record leaves the answer with no record block rather than a wrong one */
+    }
+  }
+  return composeAnswer({ text, receipts: turn.receipts, lines, slug: slug ?? "this thread" });
+}
 
 function touchProject(conversationId: unknown, slug: string): void {
   const set = turnProjects.get(String(conversationId)) ?? new Set<string>();
@@ -1105,7 +1134,18 @@ export function createDeskAddon(opts: { threadName?: () => string | undefined } 
         // A turn starts at its first request; its usage is the sum of the responses the provider returned.
         beforeRequest: (_request, api) => {
           const id = String(api.conversationId);
-          if (!turns.has(id)) turns.set(id, { startedAt: Date.now(), tokens: 0, cost: 0 });
+          // WO 2 (C1): a turn starts with no receipts, and the thread's own project is read once here,
+          // so the composer knows which record to name without asking the model anything.
+          //
+          // The reset is on the TURN, not on the request: a tool-using turn makes at least two provider
+          // requests (the tool call, then the answer), and resetting per request wiped the receipts of the
+          // round that wrote the line — which reported a write that did happen as "nothing was recorded".
+          // `turns` is the turn's own marker and is cleared at yield, so its absence is the turn boundary.
+          if (!turns.has(id)) {
+            turns.set(id, { startedAt: Date.now(), tokens: 0, cost: 0 });
+            const slug = slugFromThreadName(threadName());
+            turnReceipts.set(id, { at: Date.now(), ...(slug ? { slug } : {}), receipts: [] });
+          }
           return undefined;
         },
         afterResponse: (message, api) => {

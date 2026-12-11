@@ -97,12 +97,16 @@ export function v1(store: Store) {
     route(async (req, res) => {
       const closed = new AbortController();
       res.on("close", () => closed.abort());
+      // The thread, resolved the same way `:a` resolves it, so the answer composer can name this turn's
+      // receipts (WO 2, C1). A poll is a read: nothing here writes.
+      const thread = await store.resolveAgent(String(L(res).row.id), "main");
       res.json(
         await store.settled(
-          store.harness(L(res).row),
+          thread.h,
           int(req.params.id, "submission id"),
           Math.min(Number(req.query.waitMs ?? 0) || 0, 300_000),
           closed.signal,
+          thread.c.id,
         ),
       );
     }),
@@ -143,7 +147,7 @@ export function v1(store: Store) {
       if (!waitMs) return res.status(202).json({ submissionId: submission.id, status: "queued" });
       const closed = new AbortController();
       res.on("close", () => closed.abort());
-      const result = await store.settled(h, submission.id as number, waitMs, closed.signal);
+      const result = await store.settled(h, submission.id as number, waitMs, closed.signal, L(res).c.id);
       res.status(result.status === "done" || result.status === "unanswered" ? 200 : 202).json(result);
     }),
   );
