@@ -1,0 +1,22 @@
+/Users/paulmac/.dpi-desk/eye/root
+# ==============================================================================
+# clock/desk-root — the ONE place the drain's desk root is named.
+# ==============================================================================
+# The value is the FIRST line, on purpose: the reader is `head -1`, and a config whose first line is a
+# comment reads as a comment. Everything after line 1 is comment. Same convention as `clock/rounds-root`.
+#
+# WHY THIS FILE EXISTS (round 40). The drain read `${DESK_ROOT:-$HOME/Desk}`, and `/Users/paulmac/Desk` DOES
+# NOT EXIST. So the drain fired every five minutes, looked in a directory that is not there, found nothing,
+# and recorded a short run that said so — the loop was running and measuring an empty world. The live desk's
+# record is here, and the root is named once, beside the clock that reads it.
+#
+# THE VALUE IS THE LIVE DESK ROOT: the directory that holds `projects/<slug>/log.jsonl`. It is the desk the
+# person actually uses, not a copy and not a fixture.
+#
+# DESK_ROOT still overrides this file — for a test, for a second desk, or for a different machine. The gate
+# in `orchestrator/round40/` borrows this file, points it at a fixture, and puts it back.
+#
+# THE DRAIN READS THE RECORD; IT NEVER WRITES IT. It opens `projects/*/log.jsonl` and names the oldest
+# unclosed item. It does not append, does not close, does not touch the ledger at all: a scheduled job that
+# edits the person's record on its own is a decision for Paul, not a step in a primitive.
+# ==============================================================================
