@@ -70,7 +70,9 @@ if [ ! -f "$ADW" ]; then
 fi
 RUNID="$ID-$(date -u +%Y%m%dT%H%M%SZ)"
 RECORD="$CLOCK_HOME/runs/$RUNID.txt"
-REQUEST=$(DESK_ROOT=${DESK_ROOT:-$HOME/Desk} sh "$ADW" plan 2>&1)
+# The ADW reads its own root from `clock/desk-root` (a caller's DESK_ROOT still overrides, by inheritance).
+# This script must NOT inject `$HOME/Desk`: it overrode the config and the tick read a root that does not exist.
+REQUEST=$(sh "$ADW" plan 2>&1)
 [ -n "$REQUEST" ] || REQUEST="REQUEST: $WORKFLOW found no work (the ADW printed nothing)"
 
 # --- the run record: the tick's own output, written before the run starts -----------------------------
@@ -92,7 +94,7 @@ REQUEST=$(DESK_ROOT=${DESK_ROOT:-$HOME/Desk} sh "$ADW" plan 2>&1)
 # Writing it here also means the marker exists before this tick returns, so the next tick cannot miss it.
 STARTED=$(date +%s)
 (
-  DESK_ROOT=${DESK_ROOT:-$HOME/Desk} sh "$ADW" run "$RUNID" "$RECORD" >> "$CLOCK_HOME/runs/$RUNID.log" 2>&1
+  sh "$ADW" run "$RUNID" "$RECORD" >> "$CLOCK_HOME/runs/$RUNID.log" 2>&1
   rc=$?
   echo "$(now) done $RUNID rc=$rc" >> "$CLOCK_HOME/runs/$RUNID.log"
   # the declared floor: the window stays open at least this long, so the next tick can see it
